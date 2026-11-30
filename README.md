@@ -15,6 +15,8 @@ Chegar ao nível B2 de inglês, validando a evolução com testes periódicos e,
 - **Revisar temas:** use um dia para rever um assunto já assistido.
 - **Resumo para o tutor:** texto pronto para colar no Claude com o que você estudou.
 - **Listening no YouTube:** vídeos do mesmo tema das aulas, com link para abrir ou copiar.
+- **Resultados do EF SET:** registre cada teste e veja a evolução num gráfico com as faixas do CEFR e a meta B2.
+- **Diário de escrita:** uma página para escrever todo dia em inglês, com roteiro baseado nas aulas do dia.
 - **Progresso salvo:** fica no navegador e, quando disponível, sincroniza com a sua conta.
 
 ## Como o plano está organizado
@@ -80,6 +82,33 @@ A seção **Resumo das atividades** junta o que você concluiu num texto pronto 
 - Há um campo de **anotações** (dificuldades, dúvidas, frases para testar), que entra no texto.
 - O texto pede uma conversa curta em inglês sobre os temas, correção dos erros no final e 5 frases com a gramática nova.
 
+## Resultados do EF SET
+
+No painel **Resultados do EF SET** você registra a data, a nota geral (0–100) e, se houver, as notas de leitura e listening. O painel mostra:
+
+- quanto a nota subiu ou caiu desde o último teste e desde o primeiro;
+- o nível CEFR de cada nota (faixas do efset.org: A1 21–30, A2 31–40, B1 41–50, B2 51–60, C1 61–70, C2 71+);
+- quantos pontos faltam para o B2;
+- um gráfico da evolução com a linha da meta B2.
+
+## Diário (diario.html)
+
+Uma entrada curta por dia, escrita em inglês:
+
+1. **Roteiro do dia** com as aulas daquela data: explicar sem olhar as anotações, escrever frases com a gramática nova, usar o vocabulário novo e, no fim, uma reflexão curta sobre o que foi difícil.
+2. **Meta de 50 a 150 palavras**, com contador.
+3. **Copiar para correção no Claude**: o texto vai com instruções para corrigir só os 2 ou 3 erros mais importantes e explicar em português.
+4. **Correções**: cole a resposta; os erros aparecem em **Erros para evitar** nos dias seguintes.
+5. Depois de 15 entradas o roteiro fica recolhido, para você escrever com mais liberdade.
+
+Por que funciona, segundo a pesquisa:
+
+- Puxar da memória o que estudou retém mais do que reler ([Roediger & Karpicke, 2006](https://pubmed.ncbi.nlm.nih.gov/16507066/)).
+- Escrever faz você notar o que ainda não consegue dizer (hipótese do *output*, Swain).
+- Diários com perguntas guiadas rendem mais do que escrita livre, e retirar o roteiro aos poucos é melhor do que mantê-lo ([Nückles et al., 2010](https://link.springer.com/doi/10.1007/s11251-009-9106-9)).
+- Escrita curta e frequente com perguntas de reflexão tem efeito positivo pequeno, porém consistente (Bangert-Drowns et al., 2004).
+- Diário com correção melhora a precisão mais do que sem correção ([estudo em Taiwan](https://doaj.org/article/38539583c6d2482f8151a72b09c5a02d); Bitchener & Knoch, 2010).
+
 ## Revisão de sábado
 
 1. Reler as anotações da semana
@@ -106,11 +135,11 @@ Testes **EF SET** (90 min, gratuitos) para medir o nível. Ficam no domingo da s
 
 ## Desenvolvimento
 
-O código está em TypeScript (`src/`) e compila para `dist/app.js`, que é o que o `index.html` carrega. O `dist/` fica versionado porque o GitHub Pages publica direto da branch, sem build.
+O código está em TypeScript (`src/`): `core.ts` é a base comum, `app.ts` é a página do plano e `diario.ts` a do diário. Eles compilam para `dist/app.js` e `dist/diario.js`, carregados pelo `index.html` e pelo `diario.html`. O CSS das duas páginas está em `style.css`. O `dist/` fica versionado porque o GitHub Pages publica direto da branch, sem build.
 
 ```
 npm install
-npm run build   # gera dist/app.js
+npm run build   # gera dist/app.js e dist/diario.js
 ```
 
 Depois de alterar o TypeScript, rode o build antes de fazer o commit.

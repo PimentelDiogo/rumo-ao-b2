@@ -2,7 +2,7 @@
   "name": "rumo-ao-b2",
   "private": true,
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && tsc -p tsconfig.diario.json",
     "watch": "tsc --watch"
   },
   "devDependencies": {

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diário de Inglês</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="eyebrow">Inglês · escrita diária</div>
+      <h1>Diário</h1>
+      <nav class="pagenav" aria-label="Páginas"><a href="index.html">Plano</a><a href="diario.html" aria-current="page">Diário ✎</a><a href="index.html#efset">EF SET</a></nav>
+    </div>
+    <div class="stats" id="stats"></div>
+  </header>
+
+  <div class="jgrid">
+    <div class="jcol">
+      <section class="summary" aria-label="Entrada do dia">
+        <div class="weekhead">
+          <div class="weekmeta"><div class="eyebrow">Entrada de</div><h2 id="jdate"></h2></div>
+          <div class="nav">
+            <button class="btn" id="jprev" aria-label="Dia anterior">←</button>
+            <button class="btn primary" id="jtoday">Hoje</button>
+            <button class="btn" id="jnext" aria-label="Próximo dia">→</button>
+            <input type="date" id="jpick" class="btn" aria-label="Escolher data">
+          </div>
+        </div>
+        <div class="review chips" id="jlessons"></div>
+        <div>
+          <h3>Roteiro do dia</h3>
+          <div id="jprompts"></div>
+        </div>
+        <label class="note" for="jtext">Escreva em inglês. Não pare para corrigir: primeiro escreva, a correção vem depois.</label>
+        <textarea id="jtext" class="jtext" spellcheck="false" placeholder="Today I studied…"></textarea>
+        <div class="wc"><span id="wcount"></span><span class="bar" id="wbar"><i></i></span></div>
+        <div class="actions">
+          <button class="btn primary" id="jcopy" type="button">Copiar para correção no Claude</button>
+          <a class="btn" href="https://claude.ai/new" target="_blank" rel="noopener">Abrir Claude ↗</a>
+          <span class="note" id="jstatus" role="status"></span>
+          <span class="note" id="jsent"></span>
+        </div>
+        <label class="note" for="jfix">Correções: cole aqui a resposta do Claude ou anote os erros que aprendeu.</label>
+        <textarea id="jfix" class="jtext jfix" placeholder="Ex.: I go to the cinema yesterday → I went (Past simple)"></textarea>
+        <span class="sync note" id="sync"></span>
+      </section>
+    </div>
+
+    <div class="jcol">
+      <section class="panel" aria-label="Erros para evitar">
+        <h3>Erros para evitar</h3>
+        <div id="jerrs"></div>
+      </section>
+      <section class="panel" aria-label="Entradas anteriores">
+        <h3>Entradas anteriores</h3>
+        <ul class="hist" id="jhist"></ul>
+      </section>
+      <section class="panel why" aria-label="Por que escrever">
+        <h3>Por que um diário funciona</h3>
+        <ul>
+          <li><b>Lembrar sem olhar fixa mais do que reler.</b> Puxar da memória o que estudou melhora a retenção dias depois (<a href="https://pubmed.ncbi.nlm.nih.gov/16507066/" target="_blank" rel="noopener">Roediger &amp; Karpicke, 2006</a>).</li>
+          <li><b>Escrever mostra o que você ainda não sabe dizer.</b> Ao produzir a língua, você nota a diferença entre o que quer dizer e o que consegue (hipótese do <i>output</i> de Swain).</li>
+          <li><b>Roteiro ajuda no começo, depois atrapalha.</b> Diários com perguntas guiadas rendem mais do que escrita livre, e retirar o roteiro aos poucos funciona melhor do que mantê-lo sempre (<a href="https://link.springer.com/doi/10.1007/s11251-009-9106-9" target="_blank" rel="noopener">Nückles et al., 2010</a>).</li>
+          <li><b>Curto e frequente.</b> Na meta-análise de <i>writing to learn</i>, perguntas de reflexão e mais tempo de prática aumentaram o efeito; textos longos, não (Bangert-Drowns et al., 2004).</li>
+          <li><b>Correção focada melhora a precisão.</b> Diário com correção dos erros deu mais ganho de precisão do que sem correção, e correção em poucos tipos de erro teve efeito duradouro (<a href="https://doaj.org/article/38539583c6d2482f8151a72b09c5a02d" target="_blank" rel="noopener">estudo com diário em Taiwan</a>; Bitchener &amp; Knoch, 2010).</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</div>
+<script src="dist/diario.js"></script>
+</body>
+</html>

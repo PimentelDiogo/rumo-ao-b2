@@ -50,14 +50,14 @@ function listenFor(items, seen) {
 const esc = (s) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const short = (s) => s.length > 70 ? s.slice(0, 67).trimEnd() + "…" : s;
 const $ = (id) => document.getElementById(id);
-function blank() { return { start: DEFAULT_START, pace: 6, done: {}, when: {}, sent: {}, note: "", extra: {} }; }
+function blank() { return { start: DEFAULT_START, pace: 6, done: {}, when: {}, sent: {}, note: "", extra: {}, efset: [], journal: {} }; }
 function normalize(d) {
     const b = blank();
     if (!d)
         return b;
-    return { start: d.start || b.start, pace: ([3, 6, 12].includes(d.pace) ? d.pace : 6), done: d.done || {}, when: d.when || {}, sent: d.sent || {}, note: d.note || "", extra: d.extra || {} };
+    return { start: d.start || b.start, pace: ([3, 6, 12].includes(d.pace) ? d.pace : 6), done: d.done || {}, when: d.when || {}, sent: d.sent || {}, note: d.note || "", extra: d.extra || {}, efset: Array.isArray(d.efset) ? d.efset : [], journal: d.journal || {} };
 }
-const sig = (s) => JSON.stringify([s.start, s.pace, s.done, s.when, s.sent, s.extra]);
+const sig = (s) => JSON.stringify([s.start, s.pace, s.done, s.when, s.sent, s.extra, s.efset, s.journal]);
 let state = blank();
 try {
     state = normalize(JSON.parse(localStorage.getItem(LSKEY) || "null"));
@@ -109,6 +109,87 @@ const fmt = new Intl.DateTimeFormat("pt-PT", { day: "numeric", month: "short" })
 function currentWeek() {
     const diff = Math.round((new Date().setHours(0, 0, 0, 0) - firstMonday().getTime()) / 86400000);
     return Math.min(numWeeks(), Math.max(1, Math.floor(diff / 7) + 1));
+}
+let docRef = null, saveTimer, syncEl = null;
+function save() {
+    try {
+        localStorage.setItem(LSKEY, JSON.stringify(state));
+    }
+    catch (e) { }
+    if (!docRef)
+        return;
+    clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(async () => {
+        try {
+            await docRef.set(state);
+            if (syncEl)
+                syncEl.textContent = "Progresso salvo na sua conta";
+        }
+        catch (e) {
+            if (syncEl)
+                syncEl.textContent = "Salvo só neste navegador";
+        }
+    }, 600);
+}
+function merge(local, r) {
+    const ef = {};
+    local.efset.concat(r.efset).forEach(x => { ef[x.date] = x; });
+    return { start: r.start, pace: r.pace, done: Object.assign({}, local.done, r.done), when: Object.assign({}, local.when, r.when), sent: Object.assign({}, local.sent, r.sent), note: r.note || local.note, extra: Object.assign({}, local.extra, r.extra), efset: Object.values(ef).sort((a, b) => a.date < b.date ? -1 : 1), journal: Object.assign({}, local.journal, r.journal) };
+}
+function startSync(rerender, statusId) {
+    syncEl = document.getElementById(statusId);
+    window.addEventListener("storage", e => {
+        if (e.key !== LSKEY || !e.newValue)
+            return;
+        try {
+            const r = normalize(JSON.parse(e.newValue));
+            if (sig(r) !== sig(state)) {
+                state = r;
+                rerender();
+            }
+        }
+        catch (err) { }
+    });
+    (async () => {
+        if (syncEl)
+            syncEl.textContent = "Salvo neste navegador";
+        try {
+            const cl = window.claude;
+            if (!cl || !cl.use)
+                return;
+            const [db, user] = await Promise.all([cl.use("db"), cl.use("user")]);
+            if (!db || !user)
+                return;
+            const id = await user.id();
+            if (!id)
+                return;
+            docRef = db.collection("data/users/" + id).doc("progresso");
+            const snap = await docRef.get();
+            if (snap.exists)
+                state = merge(state, normalize(snap.data()));
+            if (syncEl)
+                syncEl.textContent = "Progresso salvo na sua conta";
+            save();
+            rerender();
+            docRef.onSnapshot((s) => {
+                if (!s.exists)
+                    return;
+                const r = normalize(s.data());
+                if (sig(r) !== sig(state)) {
+                    state = r;
+                    try {
+                        localStorage.setItem(LSKEY, JSON.stringify(state));
+                    }
+                    catch (e) { }
+                    rerender();
+                }
+            });
+        }
+        catch (e) {
+            if (syncEl)
+                syncEl.textContent = "Salvo só neste navegador";
+        }
+    })();
 }
 let sel = currentWeek();
 let uid = 0;
@@ -245,7 +326,7 @@ function week() {
         else {
             let list = task(`c-${di}`, "Podcast ou série em inglês com legenda em inglês", "h", "livre");
             cps.forEach(w => { const k = `e-${w}`; keys.push(k); list += task(k, "EF SET de 90 min", "v", "teste"); });
-            body = `<ul class="tasks">${list}</ul>` + (cps.length ? cps.map(w => `<div class="checkpoint"><b>Checkpoint:</b> ${CHECKPOINTS[w]} <a href="https://www.efset.org/" target="_blank" rel="noopener">efset.org ↗</a></div>`).join("") : `<p class="note">Dia de descanso. Se quiser, adiante aulas ou revise um tema.</p>`);
+            body = `<ul class="tasks">${list}</ul>` + (cps.length ? cps.map(w => `<div class="checkpoint"><b>Checkpoint:</b> ${CHECKPOINTS[w]} <a href="https://www.efset.org/" target="_blank" rel="noopener">efset.org ↗</a> · <a href="#efset">registrar resultado ↓</a></div>`).join("") : `<p class="note">Dia de descanso. Se quiser, adiante aulas ou revise um tema.</p>`);
         }
         body += extrasHtml(di, keys);
         const complete = keys.length > 0 && keys.every(k => state.done[k]);
@@ -325,29 +406,10 @@ function render() {
     track();
     week();
     summary();
+    efset();
     $("start").value = state.start;
     $("pace").value = String(state.pace);
     $("snote").value = state.note;
-}
-let docRef = null, saveTimer;
-const syncEl = $("sync");
-function save() {
-    try {
-        localStorage.setItem(LSKEY, JSON.stringify(state));
-    }
-    catch (e) { }
-    if (!docRef)
-        return;
-    clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(async () => {
-        try {
-            await docRef.set(state);
-            syncEl.textContent = "Progresso salvo na sua conta";
-        }
-        catch (e) {
-            syncEl.textContent = "Salvo só neste navegador";
-        }
-    }, 600);
 }
 const daysEl = $("days");
 daysEl.addEventListener("change", e => {
@@ -460,43 +522,97 @@ document.addEventListener("click", async (e) => {
     }
     setTimeout(() => { b.textContent = old; }, 1500);
 });
+const CEFR = [[0, "pré-A1"], [21, "A1"], [31, "A2"], [41, "B1"], [51, "B2"], [61, "C1"], [71, "C2"]];
+const cefr = (s) => CEFR.filter(b => s >= b[0]).pop()[1];
+const B2_MIN = 51;
+function efVerdict(list) {
+    if (!list.length)
+        return "Nenhum resultado ainda. O primeiro EF SET mostra seu ponto de partida.";
+    const last = list[list.length - 1], gap = B2_MIN - last.score;
+    const goal = gap > 0 ? ` Faltam <b>${gap} pontos</b> para o B2 (${B2_MIN}).` : ` <b>Você já está na faixa B2 ou acima.</b>`;
+    if (list.length === 1)
+        return `Ponto de partida: <b>${last.score}</b> (${cefr(last.score)}).${goal}`;
+    const prev = list[list.length - 2], first = list[0], d = last.score - prev.score, dt = last.score - first.score;
+    const lv = cefr(prev.score) !== cefr(last.score) ? ` (${cefr(prev.score)} → ${cefr(last.score)})` : ` (${cefr(last.score)})`;
+    const sign = (n) => n > 0 ? "+" + n : String(n);
+    const head = d > 0 ? `<b class="up">Subiu ${d} pontos</b> desde o último teste${lv}.`
+        : d < 0 ? `<b class="down">Caiu ${-d} pontos</b> desde o último teste${lv}. Uma queda pequena pode ser variação do dia; compare com o próximo teste.`
+            : `Mesma nota do último teste${lv}.`;
+    return `${head} Desde o primeiro: ${sign(dt)}.${goal}`;
+}
+function efChart(list) {
+    if (!list.length)
+        return "";
+    const W = 640, H = 220, L = 34, R = 56, T = 12, B = 26;
+    const scores = list.map(x => x.score);
+    const lo = Math.max(0, Math.floor((Math.min(...scores, B2_MIN) - 10) / 10) * 10);
+    const hi = Math.min(100, Math.ceil((Math.max(...scores, B2_MIN) + 10) / 10) * 10);
+    const y = (v) => T + (hi - v) / (hi - lo) * (H - T - B);
+    const t0 = parseDate(list[0].date).getTime(), t1 = parseDate(list[list.length - 1].date).getTime();
+    const x = (d) => list.length === 1 ? (L + W - R) / 2 : L + (parseDate(d).getTime() - t0) / (t1 - t0) * (W - L - R);
+    let s = "";
+    CEFR.forEach(([min, name], i) => {
+        const max = i + 1 < CEFR.length ? CEFR[i + 1][0] : 101;
+        const a = Math.max(min, lo), z = Math.min(max, hi);
+        if (z <= a)
+            return;
+        if (i % 2 === 0)
+            s += `<rect class="band" x="${L}" y="${y(z)}" width="${W - L - R}" height="${y(a) - y(z)}"/>`;
+        s += `<text class="bandlbl" x="${W - R + 6}" y="${(y(a) + y(z)) / 2 + 4}">${name}</text>`;
+    });
+    for (let v = lo; v <= hi; v += 10)
+        s += `<text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+    s += `<line class="target" x1="${L}" x2="${W - R}" y1="${y(B2_MIN)}" y2="${y(B2_MIN)}"/><text class="targetlbl" x="${L + 4}" y="${y(B2_MIN) - 5}">meta B2</text>`;
+    if (list.length > 1)
+        s += `<polyline class="line" points="${list.map(r => `${x(r.date)},${y(r.score)}`).join(" ")}"/>`;
+    list.forEach((r, i) => {
+        const tip = `${fmt.format(parseDate(r.date))}: ${r.score} (${cefr(r.score)})` + (r.reading != null ? ` · leitura ${r.reading}` : "") + (r.listening != null ? ` · listening ${r.listening}` : "");
+        s += `<g><circle class="hit" cx="${x(r.date)}" cy="${y(r.score)}" r="14"><title>${tip}</title></circle><circle class="pt" cx="${x(r.date)}" cy="${y(r.score)}" r="5"/></g>`;
+        if (i === list.length - 1)
+            s += `<text class="val" x="${x(r.date)}" y="${y(r.score) - 12}" text-anchor="middle">${r.score}</text>`;
+    });
+    s += `<text class="axis" x="${x(list[0].date)}" y="${H - 6}" text-anchor="${list.length === 1 ? "middle" : "start"}">${fmt.format(parseDate(list[0].date))}</text>`;
+    if (list.length > 1)
+        s += `<text class="axis" x="${x(list[list.length - 1].date)}" y="${H - 6}" text-anchor="end">${fmt.format(parseDate(list[list.length - 1].date))}</text>`;
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução da nota do EF SET">${s}</svg>`;
+}
+function efset() {
+    const list = state.efset;
+    $("efverdict").innerHTML = efVerdict(list);
+    $("efchart").innerHTML = efChart(list);
+    const opt = (n) => n == null ? "–" : String(n);
+    $("eftable").innerHTML = list.length ? `<thead><tr><th>Data</th><th>Nota</th><th>Nível</th><th>Leitura</th><th>Listening</th><th>Variação</th><th></th></tr></thead><tbody>` +
+        list.map((r, i) => {
+            const d = i ? r.score - list[i - 1].score : 0;
+            return `<tr><td>${fmt.format(parseDate(r.date))}</td><td>${r.score}</td><td>${cefr(r.score)}</td><td>${opt(r.reading)}</td><td>${opt(r.listening)}</td><td class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${i ? (d > 0 ? "+" : "") + d : "–"}</td><td><button class="rm" type="button" data-efrm="${r.date}" aria-label="Remover resultado de ${r.date}">×</button></td></tr>`;
+        }).join("") + `</tbody>` : "";
+    const dEl = $("efdate");
+    if (!dEl.value)
+        dEl.value = iso(new Date());
+}
+$("efform").addEventListener("submit", e => {
+    e.preventDefault();
+    const num = (id) => { const v = $(id).value; return v === "" ? undefined : Math.max(0, Math.min(100, Math.round(Number(v)))); };
+    const date = $("efdate").value, score = num("efscore");
+    if (!date || score === undefined)
+        return;
+    const r = { date, score }, rd = num("efread"), ls = num("eflist");
+    if (rd !== undefined)
+        r.reading = rd;
+    if (ls !== undefined)
+        r.listening = ls;
+    state.efset = state.efset.filter(x => x.date !== date).concat(r).sort((a, b) => a.date < b.date ? -1 : 1);
+    ["efscore", "efread", "eflist"].forEach(id => { $(id).value = ""; });
+    save();
+    render();
+});
+$("eftable").addEventListener("click", e => {
+    const b = e.target.closest("[data-efrm]");
+    if (!b)
+        return;
+    state.efset = state.efset.filter(x => x.date !== b.dataset.efrm);
+    save();
+    render();
+});
 render();
-(async () => {
-    syncEl.textContent = "Salvo neste navegador";
-    try {
-        const cl = window.claude;
-        if (!cl || !cl.use)
-            return;
-        const [db, user] = await Promise.all([cl.use("db"), cl.use("user")]);
-        if (!db || !user)
-            return;
-        const id = await user.id();
-        if (!id)
-            return;
-        docRef = db.collection("data/users/" + id).doc("progresso");
-        const snap = await docRef.get();
-        if (snap.exists) {
-            const r = normalize(snap.data());
-            state = { start: r.start, pace: r.pace, done: Object.assign({}, state.done, r.done), when: Object.assign({}, state.when, r.when), sent: Object.assign({}, state.sent, r.sent), note: r.note || state.note, extra: Object.assign({}, state.extra, r.extra) };
-        }
-        syncEl.textContent = "Progresso salvo na sua conta";
-        save();
-        render();
-        docRef.onSnapshot((s) => {
-            if (!s.exists)
-                return;
-            const r = normalize(s.data());
-            if (sig(r) !== sig(state)) {
-                state = r;
-                try {
-                    localStorage.setItem(LSKEY, JSON.stringify(state));
-                }
-                catch (e) { }
-                render();
-            }
-        });
-    }
-    catch (e) {
-        syncEl.textContent = "Salvo só neste navegador";
-    }
-})();
+startSync(render, "sync");

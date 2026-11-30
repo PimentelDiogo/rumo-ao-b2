@@ -1,130 +1,4 @@
-/* Rumo ao B2: caderno de estudo. O plano é uma fila de 130 "dias de aula" (2 vídeos cada);
-   o ritmo (3, 6 ou 12 meses) só decide quantos dias de aula cabem em cada dia útil. */
-
-type Pace = 3 | 6 | 12;
-type Kind = "adv" | "rev";
-/* adv: ref = índice do dia de aula adiantado; rev: ref = id do vídeo revisado */
-interface Extra { kind: Kind; ref: number | string }
-interface State {
-  start: string;
-  pace: Pace;
-  done: Record<string, boolean>;
-  when: Record<string, string>;
-  sent: Record<string, boolean>;
-  note: string;
-  extra: Record<string, Extra[]>;
-}
-interface StudyDay { w: number; items: Lesson[] }
-interface Desc { cat: Cat | "x"; text: string; date: string }
-
-const CAT: Record<Cat, string> = { g: "gramática", v: "vocabulário", t: "tópico" };
-const VIDEO = (id: string) => "https://www.nacaofluente.com/blog/como-aprender-ingles-no-youtube/?video=" + id;
-const PLAYLIST_ID = "PLhNRdHEdUQexUblCTMd1ATwOd5J4SxtNM";
-const YT = (id: string) => `https://www.youtube.com/watch?v=${id}&list=${PLAYLIST_ID}`;
-const DAYN = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
-const CHECKPOINTS: Record<number, string> = { 8: "Faça o EF SET de 90 min para ver seu nível de partida.", 16: "EF SET de novo: a meta é B1 firme.", 20: "EF SET: se der B2 com folga, marque o B2 First.", 26: "Último EF SET antes da prova." };
-const TIPS: Record<number, string> = { 5: "Past simple está aqui: é um dos seus pontos fracos, não pule.", 16: "Past simple vs Present perfect: foco total, cai muito na prova.", 17: "Second conditional: é o \"I would…\" que você trocava por \"I will\".", 11: "Past continuous e Present perfect juntos: faça frases sobre o seu último emprego.", 22: "Revise todos os passados: Past simple, continuous e perfect." };
-const REVIEW = ["Reler anotações da semana", "Anki com o vocabulário da semana", "Escrever 5 frases com a gramática nova e mandar ao Claude", "Conversa de 10 min com o Claude sobre os temas"];
-const PHASES: [number, number, string][] = [[1, 8, "Revisão A1–A2"], [9, 16, "A2–B1"], [17, 20, "B2"], [21, 26, "C1 + prova"]];
-const PACE_LABEL: Record<Pace, string> = { 3: "3 meses", 6: "6 meses", 12: "12 meses" };
-const LEVEL = (w: number) => w <= 8 ? "Revisão A1–A2" : w <= 16 ? "A2–B1" : w <= 20 ? "B2" : "C1 · reforço para a prova";
-const DEFAULT_START = "2026-11-02";
-const LSKEY = "rumo-b2-v1";
-
-/* tema da aula -> vídeo de listening do mesmo assunto */
-const LISTEN_RULES: [RegExp, string][] = [
-  [/travel|tourism|holiday|hotel/i, "gOMypAhVaXE"], [/sport|hobbies|leisure|interests/i, "xL3jQzi7q_M"],
-  [/book|reading/i, "DTvgAxi5mVA"], [/season|weather|climate/i, "GH7x5w7mtjE"],
-  [/cloth|fashion|appearance|accessor/i, "audbOVSuCds"], [/animal|pets/i, "2Yk1M6URsCU"],
-  [/geography/i, "MX5DVYoggxY"], [/feel|emotion|hopes/i, "QQlen7x2aFs"],
-  [/\bcars?\b|transport|driv/i, "uvkY-UGeCmk"], [/education|school/i, "r1ZZn-vgwVc"],
-  [/learning/i, "Z-GfkjPXCwc"], [/festival|celebration/i, "LJRJ7IoAvls"],
-  [/wedding|relationship/i, "AR1fMdWGUPk"], [/health|illness/i, "irGnL5nzR0Y"],
-  [/\bjobs?\b|work|career|interview/i, "qu66xCXhxy4"], [/food|meal|cooking|restaurant/i, "Hi8Z1aQT3Lw"],
-  [/buildings|shops|places|directions/i, "LZUM9y0qF3I"], [/personality|character/i, "eFkAqeY0zaM"],
-  [/experience|life changes|biographical/i, "F1S8TBRNIU0"], [/routine|daily/i, "56wTC4fQj5k"],
-  [/complain|faulty/i, "AlJ5w1oP1Gc"], [/apolog|manners|refus|thank/i, "xoqX3VYD8No"],
-  [/greeting|introducing|countries|personal information/i, "_Y4NVXuPAfc"]
-];
-interface Listen { url: string; title: string; ch: string }
-/* cada aula tem o seu vídeo (TOPIC_VIDEOS); sem ele, cai na playlist pelo tema. "seen" evita repetir na mesma semana */
-function listenFor(items: Lesson[], seen: Set<string>): Listen[] {
-  const out: Listen[] = [];
-  items.forEach(it => {
-    const tv = TOPIC_VIDEOS[it[2]];
-    if (tv && !seen.has(tv[0])) { seen.add(tv[0]); out.push({ url: "https://www.youtube.com/watch?v=" + tv[0], title: tv[1], ch: tv[2] }); return; }
-    const r = LISTEN_RULES.find(x => x[0].test(it[0])), pl = r && LISTEN.find(x => x[0] === r[1]);
-    if (pl && !seen.has(pl[0])) { seen.add(pl[0]); out.push({ url: YT(pl[0]), title: pl[1], ch: "Listening Time" }); }
-  });
-  return out.slice(0, 3);
-}
-const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
-const short = (s: string) => s.length > 70 ? s.slice(0, 67).trimEnd() + "…" : s;
-
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-
-/* ---------- estado ---------- */
-function blank(): State { return { start: DEFAULT_START, pace: 6, done: {}, when: {}, sent: {}, note: "", extra: {} }; }
-function normalize(d: any): State {
-  const b = blank();
-  if (!d) return b;
-  return { start: d.start || b.start, pace: ([3, 6, 12].includes(d.pace) ? d.pace : 6) as Pace, done: d.done || {}, when: d.when || {}, sent: d.sent || {}, note: d.note || "", extra: d.extra || {} };
-}
-const sig = (s: State) => JSON.stringify([s.start, s.pace, s.done, s.when, s.sent, s.extra]);
-
-let state: State = blank();
-try { state = normalize(JSON.parse(localStorage.getItem(LSKEY) || "null")); } catch (e) { /* sem armazenamento */ }
-
-/* ---------- a fila de aulas ---------- */
-const DAYS: StudyDay[] = [];
-const LESSON = new Map<string, { title: string; cat: Cat; idx: number }>();
-WEEKS.forEach((_, i) => plan(i + 1).forEach(items => {
-  const idx = DAYS.length; DAYS.push({ w: i + 1, items });
-  items.forEach(it => LESSON.set(it[2], { title: it[0], cat: it[1], idx }));
-}));
-const TOTAL = DAYS.length;
-
-/* distribui as 10 aulas em 5 dias, intercalando gramática, vocabulário e tópicos */
-function plan(w: number): Lesson[][] {
-  const items = WEEKS[w - 1], by: Record<Cat, Lesson[]> = { g: [], v: [], t: [] };
-  items.forEach(it => by[it[1]].push(it));
-  const order: Lesson[] = []; let i = 0;
-  while (order.length < items.length) { for (const c of ["g", "v", "t"] as Cat[]) if (by[c][i]) order.push(by[c][i]); i++; }
-  return [0, 1, 2, 3, 4].map(d => order.slice(d * 2, d * 2 + 2));
-}
-
-/* ritmo: quantos dias de aula por dia útil (3 meses = 2, 6 meses = 1, 12 meses = 1 a cada 2 dias úteis) */
-function scheduled(n: number): number[] {
-  const r = state.pace === 3 ? [2 * n, 2 * n + 1] : state.pace === 6 ? [n] : n % 2 === 0 ? [n / 2] : [];
-  return r.filter(i => i >= 0 && i < TOTAL);
-}
-function weekdayOf(idx: number): number { return state.pace === 3 ? Math.floor(idx / 2) : state.pace === 6 ? idx : idx * 2; }
-/* o início pode cair em qualquer dia: a grade começa na segunda daquela semana (fim de semana passa para a segunda seguinte) */
-function startDow(): number { return (parseDate(state.start).getDay() + 6) % 7; }
-const startOffset = () => startDow() < 5 ? startDow() : 0;
-function firstMonday(): Date { const x = parseDate(state.start), dow = startDow(); x.setDate(x.getDate() + (dow < 5 ? -dow : 7 - dow)); return x; }
-/* n-ésimo dia útil do plano para uma célula da grade; negativo = antes do início */
-const weekdayN = (wk: number, d: number) => (wk - 1) * 5 + d - startOffset();
-const calWeekOf = (idx: number) => Math.floor((weekdayOf(idx) + startOffset()) / 5) + 1;
-const numWeeks = () => calWeekOf(TOTAL - 1);
-function weekIdx(wk: number): number[] { return [0, 1, 2, 3, 4].flatMap(d => scheduled(weekdayN(wk, d))); }
-function weekDone(wk: number): [number, number] {
-  const vids = weekIdx(wk).flatMap(i => DAYS[i].items);
-  return [vids.filter(it => state.done["v" + it[2]]).length, vids.length];
-}
-/* semana de estudo (1–26) dos vídeos desta semana do calendário */
-function levelOfWeek(wk: number): string { const i = weekIdx(wk)[0]; return LEVEL(i === undefined ? 26 : DAYS[i].w); }
-
-/* ---------- datas ---------- */
-function parseDate(s: string): Date { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
-function iso(dt: Date): string { return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`; }
-function dayDate(wk: number, d: number): Date { const x = firstMonday(); x.setDate(x.getDate() + (wk - 1) * 7 + d); return x; }
-function plannedDate(idx: number): Date { const n = weekdayOf(idx) + startOffset(); return dayDate(Math.floor(n / 5) + 1, n % 5); }
-const fmt = new Intl.DateTimeFormat("pt-PT", { day: "numeric", month: "short" });
-function currentWeek(): number {
-  const diff = Math.round((new Date().setHours(0, 0, 0, 0) - firstMonday().getTime()) / 86400000);
-  return Math.min(numWeeks(), Math.max(1, Math.floor(diff / 7) + 1));
-}
+/* Rumo ao B2: página do plano (semanas, ritmo, resumo, EF SET). A base comum está em core.ts. */
 
 let sel = currentWeek();
 let uid = 0;
@@ -250,7 +124,7 @@ function week() {
     } else {
       let list = task(`c-${di}`, "Podcast ou série em inglês com legenda em inglês", "h", "livre");
       cps.forEach(w => { const k = `e-${w}`; keys.push(k); list += task(k, "EF SET de 90 min", "v", "teste"); });
-      body = `<ul class="tasks">${list}</ul>` + (cps.length ? cps.map(w => `<div class="checkpoint"><b>Checkpoint:</b> ${CHECKPOINTS[w]} <a href="https://www.efset.org/" target="_blank" rel="noopener">efset.org ↗</a></div>`).join("") : `<p class="note">Dia de descanso. Se quiser, adiante aulas ou revise um tema.</p>`);
+      body = `<ul class="tasks">${list}</ul>` + (cps.length ? cps.map(w => `<div class="checkpoint"><b>Checkpoint:</b> ${CHECKPOINTS[w]} <a href="https://www.efset.org/" target="_blank" rel="noopener">efset.org ↗</a> · <a href="#efset">registrar resultado ↓</a></div>`).join("") : `<p class="note">Dia de descanso. Se quiser, adiante aulas ou revise um tema.</p>`);
     }
     body += extrasHtml(di, keys);
     const complete = keys.length > 0 && keys.every(k => state.done[k]);
@@ -313,23 +187,10 @@ function summary() {
 
 function render() {
   if (sel > numWeeks()) sel = numWeeks();
-  stats(); track(); week(); summary();
+  stats(); track(); week(); summary(); efset();
   $<HTMLInputElement>("start").value = state.start;
   $<HTMLSelectElement>("pace").value = String(state.pace);
   $<HTMLTextAreaElement>("snote").value = state.note;
-}
-
-/* ---------- guardar: no navegador e, quando disponível, na conta ---------- */
-let docRef: any = null, saveTimer: number | undefined;
-const syncEl = $("sync");
-function save() {
-  try { localStorage.setItem(LSKEY, JSON.stringify(state)); } catch (e) { /* sem armazenamento */ }
-  if (!docRef) return;
-  clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(async () => {
-    try { await docRef.set(state); syncEl.textContent = "Progresso salvo na sua conta"; }
-    catch (e) { syncEl.textContent = "Salvo só neste navegador"; }
-  }, 600);
 }
 
 /* ---------- eventos ---------- */
@@ -386,28 +247,87 @@ document.addEventListener("click", async e => {
   setTimeout(() => { b.textContent = old; }, 1500);
 });
 
+/* ---------- EF SET: resultados e evolução ---------- */
+/* faixas do EF SET (0–100) para o CEFR, conforme a tabela do efset.org */
+const CEFR: [number, string][] = [[0, "pré-A1"], [21, "A1"], [31, "A2"], [41, "B1"], [51, "B2"], [61, "C1"], [71, "C2"]];
+const cefr = (s: number) => CEFR.filter(b => s >= b[0]).pop()![1];
+const B2_MIN = 51;
+
+function efVerdict(list: EfResult[]): string {
+  if (!list.length) return "Nenhum resultado ainda. O primeiro EF SET mostra seu ponto de partida.";
+  const last = list[list.length - 1], gap = B2_MIN - last.score;
+  const goal = gap > 0 ? ` Faltam <b>${gap} pontos</b> para o B2 (${B2_MIN}).` : ` <b>Você já está na faixa B2 ou acima.</b>`;
+  if (list.length === 1) return `Ponto de partida: <b>${last.score}</b> (${cefr(last.score)}).${goal}`;
+  const prev = list[list.length - 2], first = list[0], d = last.score - prev.score, dt = last.score - first.score;
+  const lv = cefr(prev.score) !== cefr(last.score) ? ` (${cefr(prev.score)} → ${cefr(last.score)})` : ` (${cefr(last.score)})`;
+  const sign = (n: number) => n > 0 ? "+" + n : String(n);
+  const head = d > 0 ? `<b class="up">Subiu ${d} pontos</b> desde o último teste${lv}.`
+    : d < 0 ? `<b class="down">Caiu ${-d} pontos</b> desde o último teste${lv}. Uma queda pequena pode ser variação do dia; compare com o próximo teste.`
+    : `Mesma nota do último teste${lv}.`;
+  return `${head} Desde o primeiro: ${sign(dt)}.${goal}`;
+}
+
+function efChart(list: EfResult[]): string {
+  if (!list.length) return "";
+  const W = 640, H = 220, L = 34, R = 56, T = 12, B = 26;
+  const scores = list.map(x => x.score);
+  const lo = Math.max(0, Math.floor((Math.min(...scores, B2_MIN) - 10) / 10) * 10);
+  const hi = Math.min(100, Math.ceil((Math.max(...scores, B2_MIN) + 10) / 10) * 10);
+  const y = (v: number) => T + (hi - v) / (hi - lo) * (H - T - B);
+  const t0 = parseDate(list[0].date).getTime(), t1 = parseDate(list[list.length - 1].date).getTime();
+  const x = (d: string) => list.length === 1 ? (L + W - R) / 2 : L + (parseDate(d).getTime() - t0) / (t1 - t0) * (W - L - R);
+  let s = "";
+  /* faixas do CEFR ao fundo, alternadas */
+  CEFR.forEach(([min, name], i) => {
+    const max = i + 1 < CEFR.length ? CEFR[i + 1][0] : 101;
+    const a = Math.max(min, lo), z = Math.min(max, hi);
+    if (z <= a) return;
+    if (i % 2 === 0) s += `<rect class="band" x="${L}" y="${y(z)}" width="${W - L - R}" height="${y(a) - y(z)}"/>`;
+    s += `<text class="bandlbl" x="${W - R + 6}" y="${(y(a) + y(z)) / 2 + 4}">${name}</text>`;
+  });
+  for (let v = lo; v <= hi; v += 10) s += `<text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  s += `<line class="target" x1="${L}" x2="${W - R}" y1="${y(B2_MIN)}" y2="${y(B2_MIN)}"/><text class="targetlbl" x="${L + 4}" y="${y(B2_MIN) - 5}">meta B2</text>`;
+  if (list.length > 1) s += `<polyline class="line" points="${list.map(r => `${x(r.date)},${y(r.score)}`).join(" ")}"/>`;
+  list.forEach((r, i) => {
+    const tip = `${fmt.format(parseDate(r.date))}: ${r.score} (${cefr(r.score)})` + (r.reading != null ? ` · leitura ${r.reading}` : "") + (r.listening != null ? ` · listening ${r.listening}` : "");
+    s += `<g><circle class="hit" cx="${x(r.date)}" cy="${y(r.score)}" r="14"><title>${tip}</title></circle><circle class="pt" cx="${x(r.date)}" cy="${y(r.score)}" r="5"/></g>`;
+    if (i === list.length - 1) s += `<text class="val" x="${x(r.date)}" y="${y(r.score) - 12}" text-anchor="middle">${r.score}</text>`;
+  });
+  s += `<text class="axis" x="${x(list[0].date)}" y="${H - 6}" text-anchor="${list.length === 1 ? "middle" : "start"}">${fmt.format(parseDate(list[0].date))}</text>`;
+  if (list.length > 1) s += `<text class="axis" x="${x(list[list.length - 1].date)}" y="${H - 6}" text-anchor="end">${fmt.format(parseDate(list[list.length - 1].date))}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução da nota do EF SET">${s}</svg>`;
+}
+
+function efset() {
+  const list = state.efset;
+  $("efverdict").innerHTML = efVerdict(list);
+  $("efchart").innerHTML = efChart(list);
+  const opt = (n?: number) => n == null ? "–" : String(n);
+  $("eftable").innerHTML = list.length ? `<thead><tr><th>Data</th><th>Nota</th><th>Nível</th><th>Leitura</th><th>Listening</th><th>Variação</th><th></th></tr></thead><tbody>` +
+    list.map((r, i) => {
+      const d = i ? r.score - list[i - 1].score : 0;
+      return `<tr><td>${fmt.format(parseDate(r.date))}</td><td>${r.score}</td><td>${cefr(r.score)}</td><td>${opt(r.reading)}</td><td>${opt(r.listening)}</td><td class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${i ? (d > 0 ? "+" : "") + d : "–"}</td><td><button class="rm" type="button" data-efrm="${r.date}" aria-label="Remover resultado de ${r.date}">×</button></td></tr>`;
+    }).join("") + `</tbody>` : "";
+  const dEl = $<HTMLInputElement>("efdate"); if (!dEl.value) dEl.value = iso(new Date());
+}
+
+$("efform").addEventListener("submit", e => {
+  e.preventDefault();
+  const num = (id: string) => { const v = $<HTMLInputElement>(id).value; return v === "" ? undefined : Math.max(0, Math.min(100, Math.round(Number(v)))); };
+  const date = $<HTMLInputElement>("efdate").value, score = num("efscore");
+  if (!date || score === undefined) return;
+  const r: EfResult = { date, score }, rd = num("efread"), ls = num("eflist");
+  if (rd !== undefined) r.reading = rd;
+  if (ls !== undefined) r.listening = ls;
+  state.efset = state.efset.filter(x => x.date !== date).concat(r).sort((a, b) => a.date < b.date ? -1 : 1);
+  ["efscore", "efread", "eflist"].forEach(id => { $<HTMLInputElement>(id).value = ""; });
+  save(); render();
+});
+$("eftable").addEventListener("click", e => {
+  const b = (e.target as HTMLElement).closest("[data-efrm]") as HTMLElement | null; if (!b) return;
+  state.efset = state.efset.filter(x => x.date !== b.dataset.efrm); save(); render();
+});
+
 render();
 
-(async () => {
-  syncEl.textContent = "Salvo neste navegador";
-  try {
-    const cl = (window as any).claude;
-    if (!cl || !cl.use) return;
-    const [db, user] = await Promise.all([cl.use("db"), cl.use("user")]);
-    if (!db || !user) return;
-    const id = await user.id(); if (!id) return;
-    docRef = db.collection("data/users/" + id).doc("progresso");
-    const snap = await docRef.get();
-    if (snap.exists) {
-      const r = normalize(snap.data());
-      state = { start: r.start, pace: r.pace, done: Object.assign({}, state.done, r.done), when: Object.assign({}, state.when, r.when), sent: Object.assign({}, state.sent, r.sent), note: r.note || state.note, extra: Object.assign({}, state.extra, r.extra) };
-    }
-    syncEl.textContent = "Progresso salvo na sua conta";
-    save(); render();
-    docRef.onSnapshot((s: any) => {
-      if (!s.exists) return;
-      const r = normalize(s.data());
-      if (sig(r) !== sig(state)) { state = r; try { localStorage.setItem(LSKEY, JSON.stringify(state)); } catch (e) { /* ok */ } render(); }
-    });
-  } catch (e) { syncEl.textContent = "Salvo só neste navegador"; }
-})();
+startSync(render, "sync");
